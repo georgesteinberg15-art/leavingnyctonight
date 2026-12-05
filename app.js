@@ -72,11 +72,24 @@ function fmtDelay(sec) {
   const m = Math.round(sec / 60);
   return m <= 0 ? 'clear' : `+${m} min`;
 }
+// NYC Open Data has short outages (503s, timeouts): try a few times over ~2 minutes before giving up.
 async function soql(params) {
   const url = API + '?' + new URLSearchParams(params);
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`NYC Open Data ${r.status}`);
-  return r.json();
+  const waits = [5, 15, 30, 60];
+  for (let i = 0; ; i++) {
+    let r, err;
+    try {
+      r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    } catch (e) { err = e; }
+    if (r?.ok) return r.json();
+    if (r) {
+      err = new Error(`NYC Open Data ${r.status}`);
+      if (r.status < 500 && r.status !== 429) throw err; // a bad query won't fix itself
+    }
+    if (i >= waits.length) throw err;
+    console.warn(`${err.message}; trying again in ${waits[i]}s`);
+    await new Promise((res) => setTimeout(res, waits[i] * 1000));
+  }
 }
 // Google encoded polyline.
 function decodePolyline(s) {
