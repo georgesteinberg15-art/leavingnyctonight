@@ -192,13 +192,17 @@ async function loadBaseline() {
     $group: 'link_id',
     $limit: 5000,
   });
-  for (const r of rows) state.baseline.set(r.link_id, { speed: +r.ff_speed, tt: +r.ff_tt });
+  for (const r of rows) {
+    // a road whose nights look far slower than its saved normal is a bad sensor or roadwork
+    const saved = state.backupLinks[r.link_id]?.base, b = { speed: +r.ff_speed, tt: +r.ff_tt };
+    state.baseline.set(r.link_id, saved && saved.speed > b.speed * 1.5 ? saved : b);
+  }
   try { localStorage.setItem(key, JSON.stringify([...state.baseline])); } catch {}
 }
 
-// TomTom backup readings go into slots DOT left empty. TomTom's speed relative to its own
-// free-flow speed is applied to the road's usual DOT speed and travel time, so delays stay on
-// the same scale as DOT's; roads DOT never reports use TomTom's numbers directly.
+// TomTom backup readings go into slots DOT left empty. Each one carries its own "normal"
+// (TomTom's free-flow speed over the same stretch), never DOT's: a dying DOT sensor sends a few
+// 1-4 mph readings overnight, and measuring against those made jams look like closures.
 async function fillFromBackup(hist) {
   if (state.backupDate !== state.today || !DATE_PARAM) {
     try {
@@ -215,10 +219,10 @@ async function fillFromBackup(hist) {
       if (arr[slot] || !free) continue;
       // length of the stretch TomTom measures (not the DOT road, which can be much longer)
       const km = state.backupLinks[id]?.segKm || state.backupLinks[id]?.km || 1;
-      let base = state.baseline.get(id) || state.backupLinks[id]?.base;
-      if (!base) state.baseline.set(id, base = { speed: free, tt: (km / 1.609 / free) * 3600 });
-      const ratio = Math.max(0.05, Math.min(1, now / free));
-      arr[slot] = closed ? { speed: 0.5, tt: base.tt } : { speed: base.speed * ratio, tt: base.tt / ratio };
+      const secs = (mph) => (km / 1.609 / mph) * 3600;
+      // whole-mph readings get jumpy near zero, so a jam counts as 2 mph at the slowest
+      const speed = Math.min(free, Math.max(CLOSED_MPH, now));
+      arr[slot] = { speed, tt: secs(speed), closed: !!closed, base: { speed: free, tt: secs(free) } };
     }
   }
 }
@@ -247,7 +251,7 @@ async function loadToday() {
   await fillFromBackup(hist);
   // Roads with no overnight readings: use their best 10% of today as "normal".
   for (const [id, arr] of hist) {
-    const vals = arr.filter(Boolean);
+    const vals = arr.filter((v) => v && !v.base);
     if (vals.length < 6) continue;
     const speeds = vals.map((v) => v.speed).sort((a, b) => b - a);
     const tts = vals.map((v) => v.tt).sort((a, b) => a - b);
@@ -272,9 +276,9 @@ async function loadToday() {
 const CLOSED_MPH = 2;
 function linkAt(id, slot) {
   const v = state.history.get(id)?.[slot];
-  const b = state.baseline.get(id);
+  const b = v?.base || state.baseline.get(id);
   if (!v || !b) return null;
-  if (v.speed < CLOSED_MPH) return { ratio: 0, delay: 0, closed: true, speed: v.speed, normal: b.speed };
+  if (v.base ? v.closed : v.speed < CLOSED_MPH) return { ratio: 0, delay: 0, closed: true, speed: v.speed, normal: b.speed };
   return { ratio: Math.min(1, v.speed / b.speed), delay: Math.max(0, v.tt - b.tt), speed: v.speed, normal: b.speed };
 }
 function crossingAt(c, slot) {
