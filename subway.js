@@ -261,7 +261,11 @@ for (const s of sentences) {
     while (rest.length) {
       const l = wrap(rest); let n = l.slice(0, 2).flat().length;
       // too long for one sign: break at a comma or colon rather than mid-phrase
-      if (n < rest.length) for (let i = n - 1; i > 2; i--) if (/[,:;]$/.test(rest[i].text)) { n = i + 1; break; }
+      if (n < rest.length) {
+        const full = n;
+        for (let i = full - 1; i > 2 && n === full; i--) if (/[,:;]$/.test(rest[i].text)) n = i + 1;
+        for (let i = full - 1; i > full / 2 && n === full; i--) if (/^(around|at|and|with|peaked|hit|hosting)$/.test(rest[i].text)) n = i;
+      }
       captions.push({ lines: wrap(rest.slice(0, n)), start: rest[0].start });
       rest = rest.slice(n);
     }
@@ -284,9 +288,11 @@ for (const s of sentences) {
   mentions.sort((a, z) => a.t - z.t);
   mentions.forEach((m, i) => { m.end = mentions[i + 1]?.t - 0.12 || endStart; m.end = Math.min(m.end, m.t + 6.5); });
 
-  // clock: 3pm as the train clears, at the worst moment while it's being described, 8pm by the end card
-  const firstSeen = mentions[0] ? mentions[0].t + 0.9 : lerp(openEnd, endStart, 0.5);
-  const keys = [[openEnd, from], [firstSeen, worst.peak.slot], [Math.min(firstSeen + 2, endStart - 1), Math.min(last, worst.peak.slot + 1)], [endStart, last]];
+  // clock: 3pm as the train clears, 8pm by the end card; if the worst moment came early enough,
+  // it slows down there while that road is described
+  const firstSeen = mentions[0] ? mentions[0].t + 0.9 : 0, w0 = worst.peak.slot;
+  const keys = [[openEnd, from], [endStart, last]];
+  if (firstSeen && w0 > from && w0 < lerp(from, last, 0.5)) keys.splice(1, 0, [firstSeen, w0], [Math.min(firstSeen + 2, endStart - 1), w0 + 1]);
   const slotAt = (t) => { for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) return lerp(keys[i - 1][1], keys[i][1], clamp01((t - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]))); return last; };
 
   // camera: whole city, then lean in on each road as it's named
@@ -340,7 +346,12 @@ for (const s of sentences) {
     g.lineCap = 'round'; g.lineJoin = 'round';
     const stroke = (r, width, color) => { g.lineWidth = width; g.strokeStyle = color; g.beginPath(); r.pts.forEach((p, k) => { const q = at(p); k ? g.lineTo(...q) : g.moveTo(...q); }); g.stroke(); };
     const grow = lerp(1, 1.3, (cam.z - 1) / 0.65);
-    const colorNow = (id) => { const a = trafficHex(ratioAt(id, i)), z = trafficHex(ratioAt(id, Math.min(last, i + 1))); return a === z ? a : mixHex(a, z, ease((f - 0.4) / 0.6)); };
+    // a named road shows the colour it had at the peak its sign describes
+    const colorNow = (id) => {
+      const s0 = focusLinks.has(id) ? named.r.peak.slot : i, s1 = focusLinks.has(id) ? s0 : Math.min(last, i + 1);
+      const a = trafficHex(ratioAt(id, s0)), z = trafficHex(ratioAt(id, s1));
+      return a === z ? a : mixHex(a, z, ease((f - 0.4) / 0.6));
+    };
     const order = [...poster.roads].sort((a, z) => (crossingLinks.has(a.id) - crossingLinks.has(z.id)) || (focusLinks.has(a.id) - focusLinks.has(z.id)));
     for (const r of order) {
       const main = crossingLinks.has(r.id), hot = focusLinks.has(r.id);

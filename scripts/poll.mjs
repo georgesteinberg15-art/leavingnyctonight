@@ -37,7 +37,7 @@ const time = `${p.hour}:${p.minute}`;
 async function dotCovered() {
   const h = nyNow(new Date(Date.now() - 3600e3));
   const since = `${h.year}-${h.month}-${h.day}T${h.hour}:${h.minute}:00`;
-  const ids = Object.keys(links).map((id) => `'${id}'`).join(',');
+  const ids = Object.keys(links).filter((id) => !links[id].ignoreDot).map((id) => `'${id}'`).join(',');
   const where = `link_id in(${ids}) AND speed::number > 0 AND data_as_of > '${since}'`;
   try {
     const r = await fetch(`${DOT}?${new URLSearchParams({ $select: 'link_id', $where: where, $group: 'link_id' })}`,

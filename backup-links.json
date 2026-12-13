@@ -177,7 +177,7 @@
    },
    "segKm": 5.99
   },
-  "4456494": {
+  "4456494": {"ignoreDot":true,
    "name": "West St S Spring St - BBT Manhattan Portal outbound",
    "km": 2.15,
    "coords": [
@@ -236,7 +236,7 @@
    },
    "segKm": 1.09
   },
-  "4456502": {
+  "4456502": {"ignoreDot":true,
    "name": "BBT E Manhattan Portal - Toll Plaza",
    "km": 3.16,
    "coords": [
@@ -362,7 +362,7 @@
    },
    "segKm": 3.0
   },
-  "4456511": {
+  "4456511": {"ignoreDot":true,
    "name": "QMT E Manhattan Side - Toll Plaza",
    "km": 1.79,
    "coords": [
@@ -586,7 +586,7 @@
    },
    "segKm": 1.33
   },
-  "4616355": {
+  "4616355": {"ignoreDot":true,
    "name": "Belt Pkwy E 182nd St - Laurelton Pkwy N @ SSP",
    "km": 5.69,
    "coords": [

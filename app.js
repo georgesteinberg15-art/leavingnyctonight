@@ -237,7 +237,8 @@ async function loadToday() {
   });
   for (const r of rows) {
     if (r.data_as_of > state.lastSeen) state.lastSeen = r.data_as_of;
-    if (+r.speed > 0) state.rows.push(r);
+    // ignoreDot: sensors stuck at a few mph day and night since November 2026
+    if (+r.speed > 0 && !state.backupLinks[r.link_id]?.ignoreDot) state.rows.push(r);
   }
   const hist = new Map(), stamp = new Map();
   for (const r of state.rows) {
