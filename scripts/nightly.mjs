@@ -57,7 +57,14 @@ let info, voicePath = null, words = [], look = 'card';
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('console', (m) => m.type() === 'error' && log('page error:', m.text()));
-  await page.goto(`http://127.0.0.1:${port}/?date=${date}&data=local`);
+  // The map library comes from a CDN that occasionally drops a request: reload if it's missing.
+  for (let i = 1; ; i++) {
+    await page.goto(`http://127.0.0.1:${port}/?date=${date}&data=local`);
+    if (await page.evaluate(() => !!window.maplibregl)) break;
+    if (i === 4) throw new Error('the map library would not load');
+    console.log('map library missing, reloading');
+    await page.waitForTimeout(5000 * i);
+  }
   // Room for app.js to retry short NYC Open Data outages.
   await page.waitForFunction(() => window.leavingReady === true, null, { timeout: 480_000 });
   const city = await eventsFor(date);

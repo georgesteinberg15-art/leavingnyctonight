@@ -308,6 +308,9 @@ for (const s of sentences) {
     return { z: c.z, x: Math.max(hw, Math.min(POSTER.w - hw, c.x)), y: Math.max(hh, Math.min(POSTER.h - hh, c.y)) };
   };
 
+  // which side of its marker a road's sign hangs on, judged where the camera ends up
+  for (const m of mentions) { const c = camAt(m.t + 1.1); m.above = (spot.get(m.r.c.name)[1] - c.y) * c.z > 60; }
+
   const cv = newCanvas(SW, SH), g = cv.getContext('2d');
 
   function drawOpening(t) {
@@ -366,7 +369,7 @@ for (const s of sentences) {
       bullet(g, named.r.c.name, px, py, 24, true);
       g.font = font(36, 700);
       const tw = Math.max(g.measureText(name).width + 84, 400) + 24, th = 138;
-      const left = Math.max(x + 22, Math.min(x + w - tw - 22, px - tw / 2)), top = py - y > h / 2 ? py - th - 62 : py + 62;
+      const left = Math.max(x + 22, Math.min(x + w - tw - 22, px - tw / 2)), top = named.above ? py - th - 62 : py + 62;
       g.globalAlpha = focus; g.translate(0, (1 - focus) * 16);
       g.strokeStyle = ENAMEL; g.lineWidth = 6; g.beginPath(); g.moveTo(px, py + (top > py ? 30 : -30)); g.lineTo(px, top > py ? top + 4 : top + th - 4); g.stroke();
       enamel(g, left, top, tw, th, { r: 9, bolts: false });

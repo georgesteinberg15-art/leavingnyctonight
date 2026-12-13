@@ -27,7 +27,14 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('console', (m) => m.type() === 'error' && console.log('page error:', m.text()));
   page.on('pageerror', (e) => console.log('page exception:', e.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/?date=${date}&data=local`);
+  // The map library comes from a CDN that occasionally drops a request: reload if it's missing.
+  for (let i = 1; ; i++) {
+    await page.goto(`http://127.0.0.1:${server.address().port}/?date=${date}&data=local`);
+    if (await page.evaluate(() => !!window.maplibregl)) break;
+    if (i === 4) throw new Error('the map library would not load');
+    console.log('map library missing, reloading');
+    await page.waitForTimeout(5000 * i);
+  }
   await page.waitForFunction(() => window.leavingReady === true, null, { timeout: 480_000 });
   await page.evaluate((c) => { window.CITY_EVENTS = c; }, await eventsFor(date));
   const script = await page.evaluate(() => spokenScript());
