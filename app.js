@@ -494,13 +494,14 @@ function spokenScript() {
   };
   const rows = b.rows || [];
   const nod = eventNod(rows);
-  const out = [`Leaving New York, ${weekday} night.`];
+  // the first sentence is the news: the video shows it in big type before the replay starts
+  const out = [];
   if (!rows.length || mins(rows[0].peak.delay) < 3) {
-    out.push(`An easy one. Nothing worse than ${Math.max(1, mins(rows[0]?.peak.delay || 0))} extra minutes on any way out.`);
+    out.push(`An easy ${weekday} night: nothing worse than ${Math.max(1, mins(rows[0]?.peak.delay || 0))} extra minutes on any way out.`);
     if (nod?.spoken) out.push(nod.spoken);
   } else {
     const [w, ...rest] = rows;
-    out.push(`The worst way out was ${say(w)}: ${mins(w.peak.delay)} extra minutes at ${when(w.peak.slot)}.`);
+    out.push(`${weekday} night's worst way out: ${say(w)}, ${mins(w.peak.delay)} extra minutes at ${when(w.peak.slot)}.`);
     if (nod?.rain) out.push(nod.rain.spoken);
     if (nod?.onWorst && nod.spoken) out.push(nod.spoken);
     const rough = rest.filter((r) => mins(r.peak.delay) >= 3).slice(0, 2);

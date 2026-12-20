@@ -219,6 +219,19 @@ function pathMid(pts) {
   return pts[pts.length - 1];
 }
 
+// The worst evening delay on another day (for "Last Friday: +12 min"). It loads that day the way
+// the page loads any day, then puts today's readings back. null if that day can't be loaded.
+async function worstOn(date) {
+  const keep = { today: state.today, nowSlot: state.nowSlot, baseline: state.baseline, history: state.history, rows: state.rows,
+    rowsDate: state.rowsDate, lastSeen: state.lastSeen, backup: state.backup, backupDate: state.backupDate };
+  try {
+    Object.assign(state, { today: date, nowSlot: SLOTS - 1, baseline: new Map(), rows: [], rowsDate: null, backupDate: null });
+    await loadBaseline(); await loadToday();
+    return Math.max(0, ...CROSSINGS.map((c) => peakOf(c, EVENING[0], EVENING[1])?.delay || 0));
+  } catch (e) { console.error('last week: ' + e.message); return null; }
+  finally { Object.assign(state, keep); }
+}
+
 // ---------- the video ----------
 async function prepareSubwayVideo({ words, voiceEnd }) {
   await document.fonts.ready;
@@ -231,7 +244,8 @@ async function prepareSubwayVideo({ words, voiceEnd }) {
   const last = Math.min(to, state.nowSlot);
   const festive = state.today.slice(5, 7) === '12';
 
-  const wall = tileWall(), tablet = mosaicTablet(weekday.toUpperCase()), train = trainCar(), poster = await posterMap();
+  const wall = tileWall(), train = trainCar(), poster = await posterMap(), lastWeek = await worstOn(shiftDate(state.today, -7));
+  const quiet = !worst || worst.peak.delay < 180;
   const roadById = new Map(poster.roads.map((r) => [r.id, r]));
   const crossingLinks = new Map(CROSSINGS.flatMap((c) => c.links.map((id) => [id, c.name])));
   const spot = new Map(CROSSINGS.map((c) => [c.name, pathMid(roadById.get(c.links[c.links.length - 1])?.pts || [[480, 450]])]));
@@ -295,15 +309,19 @@ for (const s of sentences) {
   if (firstSeen && w0 > from && w0 < lerp(from, last, 0.5)) keys.splice(1, 0, [firstSeen, w0], [Math.min(firstSeen + 2, endStart - 1), w0 + 1]);
   const slotAt = (t) => { for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) return lerp(keys[i - 1][1], keys[i][1], clamp01((t - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]))); return last; };
 
-  // camera: whole city, then lean in on each road as it's named
-  const cams = [{ t: 0, x: 480, y: 450, z: 1 }];
+  // camera: opens close on the worst road and slowly pushes in; the replay sits a little closer
+  // than the whole city, then leans in on each road as it's named
+  const pts = CROSSINGS.map((c) => spot.get(c.name));
+  const home = { x: pts.reduce((a, p) => a + p[0], 0) / pts.length, y: pts.reduce((a, p) => a + p[1], 0) / pts.length, z: 1.2 };
+  const cams = [{ t: 0, ...home }];
   for (const m of mentions) {
-    const [x, y] = spot.get(m.r.c.name); cams.push({ t: m.t - 0.25, x, y, z: 1.65 });
+    const [x, y] = spot.get(m.r.c.name); cams.push({ t: m.t - 0.25, x, y, z: 2 });
   }
-  if (mentions.length) cams.push({ t: mentions.at(-1).end - 0.1, x: 480, y: 450, z: 1 });
-  const camAt = (t) => {
-    let c = cams[0];
-    for (let i = 1; i < cams.length; i++) { const k = ease((t - cams[i].t) / 1.05); if (k <= 0) break; c = { x: lerp(c.x, cams[i].x, k), y: lerp(c.y, cams[i].y, k), z: lerp(c.z, cams[i].z, k) }; }
+  if (mentions.length) cams.push({ t: mentions.at(-1).end - 0.1, ...home });
+  const [hx, hy] = spot.get(worst.c.name);
+  const camAt = (t, hook) => {
+    let c = hook ? { x: hx, y: hy, z: lerp(2.2, 2.7, ease(t / Math.max(1, openEnd))) } : cams[0];
+    for (let i = 1; !hook && i < cams.length; i++) { const k = ease((t - cams[i].t) / 1.05); if (k <= 0) break; c = { x: lerp(c.x, cams[i].x, k), y: lerp(c.y, cams[i].y, k), z: lerp(c.z, cams[i].z, k) }; }
     const hw = POSTER.w / 2 / c.z, hh = POSTER.h / 2 / c.z;
     return { z: c.z, x: Math.max(hw, Math.min(POSTER.w - hw, c.x)), y: Math.max(hh, Math.min(POSTER.h - hh, c.y)) };
   };
@@ -313,33 +331,39 @@ for (const s of sentences) {
 
   const cv = newCanvas(SW, SH), g = cv.getContext('2d');
 
-  function drawOpening(t) {
-    const z = lerp(1.1, 1.0, ease(t / Math.max(1, openEnd)));
-    g.save(); g.translate(SW / 2, 860); g.scale(z, z); g.translate(-SW / 2, -860);
-    g.drawImage(wall, 0, 0);
-    const tx = (SW - tablet.width) / 2, ty = 700;
-    shadowed(g, 26, 10, 0.45, () => { g.fillStyle = '#3d3a32'; g.fillRect(tx - 10, ty - 10, tablet.width + 20, tablet.height + 20); });
-    g.drawImage(tablet, tx, ty);
-    enamel(g, 250, 430, 580, 150);
-    g.textAlign = 'center'; g.font = font(70, 800);
-    const a = g.measureText('Leaving ').width, n = g.measureText('NYC').width, x0 = SW / 2 - (a + n) / 2;
-    g.textAlign = 'left'; g.fillStyle = INK; g.fillText('Leaving ', x0, 528); g.fillStyle = '#ffcc00'; g.fillText('NYC', x0 + a, 528);
-    enamel(g, 200, 1180, 680, 190);
-    g.textAlign = 'center'; g.fillStyle = INK; g.font = font(56, 700); g.fillText(dateText, SW / 2, 1275);
-    g.fillStyle = '#b9bcc1'; g.font = font(34, 600); g.fillText('3 to 8 PM, every way out', SW / 2, 1330); g.textAlign = 'left';
-    if (festive) stringLights(g, t);
-    g.restore();
+  // the opening: the night's news in big type over the worst road, from the very first frame
+  function drawHook(t) {
+    const x = 60, y = 150, w = 960, h = 316;
+    pole(g, 210, 0, y); pole(g, SW - 210, 0, y);
+    enamel(g, x, y, w, h, { r: 14 });
+    const Day = weekday.toUpperCase();
+    g.fillStyle = '#ffcc00'; g.font = font(36, 800); g.letterSpacing = '4px';
+    g.fillText(quiet ? `${Day} NIGHT` : `WORST WAY OUT · ${Day} NIGHT`, x + 44, y + 64);
+    g.letterSpacing = '0px';
+    const big = quiet ? 'EASY' : fmtDelay(worst.peak.delay).replace(' min', '');
+    g.font = font(196, 800); g.fillStyle = quiet ? TRAFFIC.g : TRAFFIC.r;
+    g.shadowColor = g.fillStyle; g.shadowBlur = 20 + 6 * Math.sin(t * 5); g.fillText(big, x + 34, y + 262); g.shadowBlur = 0;
+    let tx = x + 34 + g.measureText(big).width + 8;
+    if (!quiet) { g.font = font(52, 800); g.fillText('MIN', tx, y + 262); tx += g.measureText('MIN').width + 40; } else tx += 36;
+    const name = worst.c.name.replace(/ Br\.$/, ' Bridge'), right = x + w - 40;
+    if (!quiet) bullet(g, worst.c.name, tx + 24, y + 138, 24);
+    const nx = quiet ? tx : tx + 60;
+    let s = 46; do g.font = font(s--, 700); while (g.measureText(quiet ? 'every way out' : name).width > right - nx && s > 26);
+    g.fillStyle = INK; g.fillText(quiet ? `max ${fmtDelay(worst.peak.delay)}` : name, nx, y + 152);
+    g.fillStyle = '#b9bcc1'; g.font = font(36, 600);
+    g.fillText(quiet ? 'every way out' : `at ${clockText(worst.peak.slot * SLOT_MIN)} PM`, tx, y + 206);
+    if (lastWeek != null) { g.font = font(30, 600); g.fillText(`Last ${weekday}: ${fmtDelay(lastWeek)}`, tx, y + 258); }
   }
 
-  function drawMap(t, slot) {
-    const { x, y, w, h } = POSTER, i = Math.floor(slot), f = slot - i, cam = camAt(t);
+  function drawMap(t, slot, hook) {
+    const { x, y, w, h } = POSTER, i = Math.floor(slot), f = slot - i, cam = camAt(t, hook);
     // steel frame
     shadowed(g, 40, 18, 0.5, () => { const s = g.createLinearGradient(x, y, x + w, y + h); s.addColorStop(0, '#e3e5e7'); s.addColorStop(0.5, '#8f9499'); s.addColorStop(1, '#d0d3d6'); g.fillStyle = s; g.beginPath(); g.roundRect(x - 16, y - 16, w + 32, h + 32, 10); g.fill(); });
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
     const at = ([px, py]) => [x + w / 2 + (px - cam.x) * cam.z, y + h / 2 + (py - cam.y) * cam.z];
     const [ox, oy] = at([0, 0]);
     g.drawImage(poster.img, ox, oy, w * cam.z, h * cam.z);
-    const named = mentions.filter((m) => t >= m.t - 0.1 && t < m.end).at(-1);
+    const named = hook ? { r: worst, t: -1, end: 1e9, hook } : mentions.filter((m) => t >= m.t - 0.1 && t < m.end).at(-1);
     const focus = named ? ease((t - named.t + 0.1) / 0.5) * ease((named.end - t) / 0.3) : 0;
     const focusLinks = new Set(named?.r.c.links);
     for (const p of poster.places) {
@@ -348,7 +372,7 @@ for (const s of sentences) {
     }
     g.lineCap = 'round'; g.lineJoin = 'round';
     const stroke = (r, width, color) => { g.lineWidth = width; g.strokeStyle = color; g.beginPath(); r.pts.forEach((p, k) => { const q = at(p); k ? g.lineTo(...q) : g.moveTo(...q); }); g.stroke(); };
-    const grow = lerp(1, 1.3, (cam.z - 1) / 0.65);
+    const grow = lerp(1, 1.5, (cam.z - 1) / 1.6);
     // a named road shows the colour it had at the peak its sign describes
     const colorNow = (id) => {
       const s0 = focusLinks.has(id) ? named.r.peak.slot : i, s1 = focusLinks.has(id) ? s0 : Math.min(last, i + 1);
@@ -359,12 +383,15 @@ for (const s of sentences) {
     for (const r of order) {
       const main = crossingLinks.has(r.id), hot = focusLinks.has(r.id);
       if (ratioAt(r.id, i) == null) continue;
-      const wd = (main ? 11 : 6) * grow;
-      if (hot) { g.globalAlpha = 0.5 * focus * (0.75 + 0.25 * Math.sin(t * 6)); stroke(r, wd + 26, '#ffe27a'); g.globalAlpha = 1; }
-      stroke(r, wd + 6, '#fffdf6'); stroke(r, wd, colorNow(r.id));
+      const wd = (main ? 15 : 8) * grow;
+      if (hot) { g.globalAlpha = 0.55 * focus * (0.75 + 0.25 * Math.sin(t * 6)); stroke(r, wd + 30, '#ffe27a'); g.globalAlpha = 1; }
+      // raised off the paper: a soft shadow under it, a cream rim, the colour on top
+      g.save(); g.translate(0, 6 * grow); stroke(r, wd + 10, 'rgba(40,34,22,.28)'); g.restore();
+      stroke(r, wd + 7, '#fffdf6'); stroke(r, wd, colorNow(r.id));
     }
     for (const c of CROSSINGS) { if (named?.r.c !== c) { const [px, py] = at(spot.get(c.name)); bullet(g, c.name, px, py, 17 * lerp(1, 1.15, cam.z - 1), true); } }
-    if (named) {
+    if (named?.hook) bullet(g, named.r.c.name, ...at(spot.get(named.r.c.name)), 30, true);
+    else if (named) {
       const [px, py] = at(spot.get(named.r.c.name)), name = named.r.c.name.replace(/ Br\.$/, ' Bridge');
       bullet(g, named.r.c.name, px, py, 24, true);
       g.font = font(36, 700);
@@ -415,10 +442,16 @@ for (const s of sentences) {
     g.textAlign = 'right'; g.fillStyle = INK; g.font = font(44, 800); g.fillText(`${n} of ${reporting}`, 972, y + 88);
     g.fillStyle = '#b9bcc1'; g.font = font(27, 600); g.fillText('ways out slow', 972, y + 124); g.textAlign = 'left';
     const bx = 286, bw = 686, by = y + 152;
-    g.fillStyle = '#3a3c41'; g.fillRect(bx, by, bw, 8);
-    g.fillStyle = '#ffcc00'; g.fillRect(bx, by, bw * clamp01((slot - from) / (to - from)), 8);
+    // the evening as a strip, 3 to 8, coloured by how many ways out were slow
+    const sw = bw / (to - from);
+    for (let s = from; s < to; s++) {
+      const k = slowCount(s);
+      g.fillStyle = s > slot ? '#3a3c41' : k === 0 ? TRAFFIC.g : k <= 2 ? TRAFFIC.y : k <= 4 ? TRAFFIC.r : TRAFFIC.rr;
+      g.fillRect(bx + (s - from) * sw, by - 8, sw - 2, 22);
+    }
+    g.fillStyle = INK; g.fillRect(bx + clamp01((slot - from) / (to - from)) * bw - 2, by - 14, 4, 34);
     g.font = font(21, 600);
-    for (let k = 0; k <= 5; k++) { const px = bx + (bw * k) / 5; g.fillStyle = INK; g.fillRect(px - 1.5, by - 4, 3, 16); g.fillStyle = '#b9bcc1'; g.textAlign = k === 0 ? 'left' : k === 5 ? 'right' : 'center'; g.fillText(`${3 + k}`, px, by + 38); }
+    for (let k = 0; k <= 5; k++) { const px = bx + (bw * k) / 5; g.fillStyle = '#b9bcc1'; g.textAlign = k === 0 ? 'left' : k === 5 ? 'right' : 'center'; g.fillText(`${3 + k}`, px, by + 38); }
     g.textAlign = 'left';
   }
 
@@ -450,15 +483,12 @@ for (const s of sentences) {
   function drawAt(t) {
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.letterSpacing = '0px';
     const p = (t - (openEnd - 0.8)) / 1.05, tx = lerp(SW + 40, -train.width - 40, clamp01(p));
-    if (tx > -900) drawOpening(t);
-    else {
-      const slot = slotAt(t);
-      g.drawImage(wall, 0, 0);
-      drawMap(t, slot); drawClock(slot);
-      drawEndCard(t);
-      drawCaption(t);
-      if (festive) stringLights(g, t);
-    }
+    // the train sweeps the opening away; the replay is behind it
+    const hook = tx > -900, slot = hook ? worst.peak.slot : slotAt(t);
+    g.drawImage(wall, 0, 0);
+    drawMap(t, slot, hook); drawClock(slot);
+    if (hook) drawHook(t); else { drawEndCard(t); drawCaption(t); }
+    if (festive) stringLights(g, t);
     if (p > 0 && p < 1) g.drawImage(train, tx, 0);
   }
   return { canvas: cv, total, drawAt, info: { openEnd, endStart, total, mentions: mentions.map((m) => [m.r.c.name, m.t]), keys } };
